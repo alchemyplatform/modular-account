@@ -443,6 +443,39 @@ contract ModularAccountTest is AccountTestBase {
         );
     }
 
+    // ModularAccount only: SMA uses fallback validation instead of the default module signer.
+    function test_transferSigner_viaUserOp_preservesOtherEntitySignatureValidation() public {
+        uint32 appEntityId = 2;
+        vm.prank(address(entryPoint));
+        account1.installValidation(
+            ValidationConfigLib.pack(address(singleSignerValidationModule), appEntityId, false, true, false),
+            new bytes4[](0),
+            abi.encode(appEntityId, owner1),
+            new bytes[](0)
+        );
+
+        bytes32 message = keccak256("hello world");
+        bytes32 replaySafeHash =
+            _getModuleReplaySafeHash(address(account1), address(singleSignerValidationModule), message);
+        (uint8 v, bytes32 r, bytes32 s) = vm.sign(owner1Key, replaySafeHash);
+        bytes memory signature = _encode1271Signature(
+            ModuleEntityLib.pack(address(singleSignerValidationModule), appEntityId),
+            abi.encodePacked(EOA_TYPE_SIGNATURE, r, s, v)
+        );
+        assertEq(IERC1271(address(account1)).isValidSignature(message, signature), bytes4(0x1626ba7e));
+
+        _runExecUserOp(
+            address(singleSignerValidationModule),
+            abi.encodeCall(
+                SingleSignerValidationModule.transferSigner, (TEST_DEFAULT_VALIDATION_ENTITY_ID, owner2)
+            )
+        );
+        assertEq(
+            singleSignerValidationModule.signers(TEST_DEFAULT_VALIDATION_ENTITY_ID, address(account1)), owner2
+        );
+        assertEq(IERC1271(address(account1)).isValidSignature(message, signature), bytes4(0x1626ba7e));
+    }
+
     function test_isValidSignature() public withSMATest {
         bytes32 message = keccak256("hello world");
 
