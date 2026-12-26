@@ -102,14 +102,33 @@ contract AccountFactoryTest is AccountTestBase {
         assertEq(address(account), address(account2));
     }
 
-    function test_withdraw() public {
+    function test_withdraw_erc20() public {
         erc20 = new MockERC20();
         erc20.mint(address(factory), 10 ether);
 
-        assertEq(erc20.balanceOf(address(factory)), 10 ether);
         vm.prank(factoryOwner);
-        factory.withdraw(payable(address(this)), address(erc20), 10 ether); // amount = balance if native currency
+        factory.withdraw(beneficiary, address(erc20), 4 ether);
+
+        assertEq(erc20.balanceOf(address(factory)), 6 ether);
+        assertEq(erc20.balanceOf(beneficiary), 4 ether);
+
+        vm.prank(factoryOwner);
+        factory.withdraw(beneficiary, address(erc20), 6 ether);
+
+        assertEq(erc20.balanceOf(address(factory)), 0);
+        assertEq(erc20.balanceOf(beneficiary), 10 ether);
+    }
+
+    function test_withdraw_nativeSweepsFullBalance() public {
+        vm.deal(address(factory), 10 ether);
+        uint256 balanceBefore = beneficiary.balance;
+
+        // Native withdrawals sweep the entire balance even when the requested amount is smaller.
+        vm.prank(factoryOwner);
+        factory.withdraw(beneficiary, address(0), 4 ether);
+
         assertEq(address(factory).balance, 0);
+        assertEq(beneficiary.balance, balanceBefore + 10 ether);
     }
 
     function test_fail_createAccountWithoutAccountImpl() public {
