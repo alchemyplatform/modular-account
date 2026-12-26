@@ -17,8 +17,12 @@
 
 pragma solidity ^0.8.28;
 
+import {DIRECT_CALL_VALIDATION_ENTITY_ID} from "@erc6900/reference-implementation/helpers/Constants.sol";
 import {IExecutionHookModule} from "@erc6900/reference-implementation/interfaces/IExecutionHookModule.sol";
-import {ExecutionManifest} from "@erc6900/reference-implementation/interfaces/IExecutionModule.sol";
+import {
+    ExecutionManifest,
+    ManifestExecutionHook
+} from "@erc6900/reference-implementation/interfaces/IExecutionModule.sol";
 import {HookConfig, HookConfigLib} from "@erc6900/reference-implementation/libraries/HookConfigLib.sol";
 import {ModuleEntity, ModuleEntityLib} from "@erc6900/reference-implementation/libraries/ModuleEntityLib.sol";
 import {ValidationConfigLib} from "@erc6900/reference-implementation/libraries/ValidationConfigLib.sol";
@@ -34,6 +38,9 @@ contract PostHookDataTest is AccountTestBase {
         bytes[256] preHookReturnData;
         uint8[256] hookOptions; // includes whether to set to a pre hook, post hook, or both
     }
+
+    uint32 internal constant _VALIDATION_HOOK_ID = 1;
+    uint32 internal constant _SELECTOR_HOOK_ID = 2;
 
     // installed entity id is their index
     MockModule[] public execHooks;
@@ -105,8 +112,6 @@ contract PostHookDataTest is AccountTestBase {
         account1.executeWithRuntimeValidation(callData, authorization);
     }
 
-    // todo: direct call validation testing
-
     function test_randomizedValAssocExecHooks_passDataCorrectly_runtime_example() public {
         FuzzConfig memory fuzzConfig;
 
@@ -120,7 +125,70 @@ contract PostHookDataTest is AccountTestBase {
         testFuzz_randomizedValAssocExecHooks_passDataCorrectly_runtime(fuzzConfig);
     }
 
-    // todo: do the same with selector-assoc, and both types of hooks
+    function test_valAssocExecHooks_passDataCorrectly_directCall() public withSMATest {
+        address caller = _installDirectCallHook();
+        _expectHookData(caller, _VALIDATION_HOOK_ID, caller, hex"1234");
+
+        vm.prank(caller);
+        account1.execute(beneficiary, 0, "");
+    }
+
+    function test_selectorAssocExecHooks_passDataCorrectly_entryPoint() public withSMATest {
+        address hook = _installSelectorHook();
+        _expectHookData(hook, _SELECTOR_HOOK_ID, address(entryPoint), hex"abcdef");
+
+        vm.prank(address(entryPoint));
+        account1.execute(beneficiary, 0, "");
+    }
+
+    function test_valAndSelectorAssocExecHooks_passDataCorrectly_directCall() public withSMATest {
+        address caller = _installDirectCallHook();
+        address selectorHook = _installSelectorHook();
+
+        // Post hooks run in reverse order. Each must receive the bytes returned by its own pre hook.
+        _expectHookData(selectorHook, _SELECTOR_HOOK_ID, caller, "selector hook data spanning two words");
+        _expectHookData(caller, _VALIDATION_HOOK_ID, caller, hex"1234");
+
+        vm.prank(caller);
+        account1.execute(beneficiary, 0, "");
+    }
+
+    function _installDirectCallHook() internal returns (address caller) {
+        ExecutionManifest memory m;
+        caller = address(new MockModule(m));
+        bytes[] memory hooks = new bytes[](1);
+        hooks[0] = abi.encodePacked(HookConfigLib.packExecHook(caller, _VALIDATION_HOOK_ID, true, true));
+        account1.installValidation(
+            ValidationConfigLib.pack(caller, DIRECT_CALL_VALIDATION_ENTITY_ID, true, false, false),
+            new bytes4[](0),
+            "",
+            hooks
+        );
+    }
+
+    function _installSelectorHook() internal returns (address hook) {
+        ExecutionManifest memory m;
+        m.executionHooks = new ManifestExecutionHook[](1);
+        m.executionHooks[0] = ManifestExecutionHook({
+            executionSelector: account1.execute.selector,
+            entityId: _SELECTOR_HOOK_ID,
+            isPreHook: true,
+            isPostHook: true
+        });
+        hook = address(new MockModule(m));
+        account1.installExecution(hook, m, "");
+    }
+
+    function _expectHookData(address hook, uint32 entityId, address sender, bytes memory data) internal {
+        bytes memory callData = abi.encodeCall(account1.execute, (beneficiary, 0, ""));
+        vm.mockCall(
+            hook,
+            abi.encodeCall(IExecutionHookModule.preExecutionHook, (entityId, sender, 0, callData)),
+            abi.encode(data)
+        );
+        vm.expectEmit(hook);
+        emit ReceivedCall(abi.encodeCall(IExecutionHookModule.postExecutionHook, (entityId, data)), 0);
+    }
 
     function _expectAndMockExecHooks(
         FuzzConfig memory fuzzConfig,
