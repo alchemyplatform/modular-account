@@ -33,6 +33,37 @@ import {
 } from "../../src/libraries/ValidationLocatorLib.sol";
 
 contract ValidationLocatorLibTest is Test {
+    function test_nonce_regularValidationOptions() public pure {
+        uint32 entityId = 0x12345678;
+        uint256 deferredNonce = 0x12345678020000000000000000;
+
+        assertEq(ValidationLocatorLib.packNonce(entityId, true, false), 0x12345678010000000000000000);
+        assertEq(ValidationLocatorLib.packNonce(entityId, false, true), deferredNonce);
+
+        ValidationLocator locator = ValidationLocatorLib.loadFromNonce(deferredNonce);
+        assertFalse(locator.lookupKey().isDirectCallValidation());
+        assertEq(locator.lookupKey().entityId(), entityId);
+        assertFalse(locator.isGlobal());
+        assertTrue(locator.hasDeferredAction());
+    }
+
+    function test_nonce_directCallValidationOptions() public pure {
+        address caller = 0x1122334455667788990011223344556677889900;
+        uint256 globalNonce = 0x1122334455667788990011223344556677889900050000000000000000;
+
+        assertEq(
+            ValidationLocatorLib.packNonceDirectCall(caller, false, false),
+            0x1122334455667788990011223344556677889900040000000000000000
+        );
+        assertEq(ValidationLocatorLib.packNonceDirectCall(caller, true, false), globalNonce);
+
+        ValidationLocator locator = ValidationLocatorLib.loadFromNonce(globalNonce);
+        assertTrue(locator.lookupKey().isDirectCallValidation());
+        assertEq(locator.lookupKey().directCallAddress(), caller);
+        assertTrue(locator.isGlobal());
+        assertFalse(locator.hasDeferredAction());
+    }
+
     function testFuzz_loadFromNonce_regular(uint32 entityId, bool isGlobal, bool isDeferredAction) public pure {
         uint256 nonce = ValidationLocatorLib.packNonce(entityId, isGlobal, isDeferredAction);
 

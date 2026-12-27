@@ -43,11 +43,11 @@ Putting this all together, we get the following encoding scheme:
 0x______________________________________________CC________________ // Options byte
 0x________________________________________________BBBBBBBBBBBBBBBB // Sequential Nonce Key
 
-// Validation Options layout:
+// Validation options (bit 0 is the least significant bit)
 0b00000___ // Unused
-0b_____A__ // is direct call validation (union tag)
-0b______B_ // has deferred action
-0b_______C // is global validation
+0b_____A__ // Bit 2 (0x04) selects direct call validation (union tag)
+0b______B_ // Bit 1 (0x02) indicates a deferred action
+0b_______C // Bit 0 (0x01) selects global validation
 ```
 
 ERC-6900 validation modules and validation hook modules may define additional restrictions on the parallel nonce key, including data to pack. Currently, none of the modules in this contract suite implement this behavior.
@@ -158,7 +158,7 @@ concat([
 
 #### Signature Structure With Deferred Actions
 
-When a user operation includes a deferred action (indicated by bit 2 in the options byte of the nonce), the signature encoding becomes more complex. The deferred action allows taking an arbitrary action during the user operation validation phase itself. This allows atomically installing a new validation function and using it to authorize the user operation, useful for installing session keys. See [deferred actions](./Architecture.md#deferred-actions) for more information.
+Set bit 1 (`0x02`) in the nonce options byte when the user operation signature includes a deferred action. The deferred action allows taking an arbitrary action during the user operation validation phase itself. This allows atomically installing a new validation function and using it to authorize the user operation, useful for installing session keys. See [deferred actions](./Architecture.md#deferred-actions) for more information.
 
 The signature structure with deferred actions follows this layout (from [ModularAccountBase.sol:411-456](../src/account/ModularAccountBase.sol#L411-L456)):
 
@@ -444,7 +444,7 @@ concat([
 
 #### Considerations
 
-1. **isRuntimeValidation Flag**: A validation function must have the `isRuntimeValidation` flag set to be used for runtime validation. This is configured when the validation is installed.
+1. **Runtime validation** is implicit when you [install a validation](./Architecture.md#installvalidation). To use `executeWithRuntimeValidation`, choose a validation that applies to the requested call and whose module supports runtime validation.
 
 2. **Direct Call Validation**: When using direct call validation, the validation module address itself must be the caller (`msg.sender`), and the call should not be wrapped in the `executeWithRuntimeValidation` function. This allows the module to directly call into the account without additional authorization.
 
